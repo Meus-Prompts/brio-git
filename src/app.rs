@@ -484,6 +484,9 @@ impl BrioApp {
     fn shortcuts(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
         let typing = ctx.egui_wants_keyboard_input();
         let pressed = |sc: &KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(sc));
+        // Terminal focado: Ctrl+W, Ctrl+L, Ctrl+K, Ctrl+B... são do shell, não do app.
+        let in_terminal = self.active_repo().is_some_and(|t| t.terminals.iter().any(|term| term.has_focus(ctx)));
+        let app_key = |sc: &KeyboardShortcut| !in_terminal && pressed(sc);
         if pressed(&SC_PALETTE) {
             self.palette.toggle();
         }
@@ -495,11 +498,11 @@ impl BrioApp {
         {
             self.open_repo(p, ctx);
         }
-        if pressed(&SC_NEW_TAB) {
+        if app_key(&SC_NEW_TAB) {
             self.tabs.push(Tab::Home(Box::default()));
             self.active = self.tabs.len() - 1;
         }
-        if pressed(&SC_CLOSE_TAB) {
+        if app_key(&SC_CLOSE_TAB) {
             self.close_tab(self.active);
         }
         if pressed(&SC_REOPEN)
@@ -527,15 +530,15 @@ impl BrioApp {
         }
 
         let Some(tab) = self.active_repo() else { return };
-        if pressed(&SC_FETCH) {
+        if app_key(&SC_FETCH) {
             actions.push(Action::Fetch);
         }
-        if pressed(&SC_BRANCH)
+        if app_key(&SC_BRANCH)
             && let Some(h) = tab.head_oid()
         {
             actions.push(Action::OpenDialog(Dialog::CreateBranch { at: h, name: String::new(), checkout: true }));
         }
-        if pressed(&SC_SEARCH) {
+        if app_key(&SC_SEARCH) {
             crate::ui::toolbar::toggle_search(tab);
         }
         if pressed(&SC_STAGE_ALL) {
@@ -548,10 +551,10 @@ impl BrioApp {
             tab.selection = Selection::Wip;
             tab.focus_message = true;
         }
-        if pressed(&SC_COMMIT_ALL) && tab.selection == Selection::Wip {
+        if app_key(&SC_COMMIT_ALL) && tab.selection == Selection::Wip {
             actions.push(Action::Commit { stage_all: true });
         }
-        if pressed(&SC_COMMIT) && tab.selection == Selection::Wip {
+        if app_key(&SC_COMMIT) && tab.selection == Selection::Wip {
             let staged = tab.snap.as_ref().is_some_and(|s| !s.status.staged.is_empty());
             actions.push(Action::Commit { stage_all: !staged });
         }
@@ -571,8 +574,8 @@ impl BrioApp {
                 actions.push(Action::Redo);
             }
         }
-        let toggle_left = pressed(&SC_LEFT);
-        let toggle_right = pressed(&SC_RIGHT);
+        let toggle_left = app_key(&SC_LEFT);
+        let toggle_right = app_key(&SC_RIGHT);
         if toggle_left {
             self.show_left = !self.show_left;
         }

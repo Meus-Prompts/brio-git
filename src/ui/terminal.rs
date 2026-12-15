@@ -128,6 +128,11 @@ impl Terminal {
         ctx.memory_mut(|m| m.request_focus(self.id));
     }
 
+    /// O terminal tem o foco do teclado: atalhos do app não devem roubar teclas.
+    pub fn has_focus(&self, ctx: &egui::Context) -> bool {
+        ctx.memory(|m| m.focused() == Some(self.id))
+    }
+
     /// Texto visível na tela (usado pelos testes e2e).
     #[cfg(test)]
     pub fn screen_text(&self) -> String {
