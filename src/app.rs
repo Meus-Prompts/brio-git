@@ -176,6 +176,15 @@ fn terminal_tabs(ui: &mut Ui, tab: &RepoTab, actions: &mut Vec<Action>) {
     if pr.on_hover_text("Novo terminal (Ctrl+Shift+`)").clicked() {
         actions.push(Action::NewTerminal);
     }
+    let ext = Rect::from_min_size(pos2(bar.right() - 56.0, bar.top() + 2.0), vec2(24.0, 24.0));
+    let er = ui.interact(ext, egui::Id::unique("term_external"), Sense::click());
+    if er.hovered() {
+        ui.painter().rect_filled(ext, 3.0, theme::p().toolbar_bg1);
+    }
+    icons::paint(ui.painter(), ext.shrink(6.0), Icon::External, theme::p().text);
+    if er.on_hover_text("Abrir no terminal do sistema").clicked() {
+        actions.push(Action::OpenSystemTerminal);
+    }
     let hide = Rect::from_min_size(pos2(bar.right() - 28.0, bar.top() + 2.0), vec2(24.0, 24.0));
     let hr = ui.interact(hide, egui::Id::unique("term_hide"), Sense::click());
     if hr.hovered() {

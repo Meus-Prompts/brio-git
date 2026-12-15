@@ -395,6 +395,150 @@ fn e2e_terminal_wheel_scrolls_history_and_reaches_tui_apps() {
     assert!(text.contains("[<64;"), "roda para cima deve chegar ao app como botão 64:\n{text}");
 }
 
+/// Arquivo "solto" na janela, como o egui-winit entrega o `DroppedFile` do SO.
+#[derive(Debug)]
+struct FakeDrop(PathBuf);
+
+impl egui::DroppedFile for FakeDrop {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Err("sem conteúdo".into())
+    }
+}
+
+#[test]
+fn e2e_terminal_selects_copies_and_accepts_dropped_files() {
+    let mut c = setup("terminal_select");
+    let settings = c.harness.state().settings.clone();
+    c.tab().handle(crate::repo_tab::Action::ToggleTerminal, &settings);
+    c.harness.step();
+    let inside = pos2(W / 2.0, H - 80.0);
+    c.click(inside);
+    let wait_for = |c: &mut Ctx, needle: &str| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            c.harness.step();
+            let text = c.tab().terminals[0].screen_text();
+            if text.contains(needle) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "esperava {needle:?} no terminal:\n{text}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    // Enche a tela para a saída ficar no rodapé do painel, perto do ponteiro.
+    c.harness.event(Event::Text("seq 1 80; echo marca-$((6*7))".into()));
+    c.harness.key_press(egui::Key::Enter);
+    wait_for(&mut c, "marca-42");
+    // Espera o prompt terminar de redesenhar (zsh com prompt assíncrono) antes de arrastar.
+    let mut last = String::new();
+    let mut stable_since = Instant::now();
+    while stable_since.elapsed() < Duration::from_millis(400) {
+        c.harness.step();
+        let now = c.tab().terminals[0].screen_text();
+        if now != last {
+            last = now;
+            stable_since = Instant::now();
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+
+    // Arrastar seleciona; Ctrl+Shift+C copia sem mandar ^C ao shell.
+    c.drag(pos2(W / 2.0 - 300.0, H - 140.0), pos2(W / 2.0 + 300.0, H - 10.0));
+    let sel = c.tab().terminals[0].selected_text().expect("arrastar deve selecionar");
+    assert!(sel.contains("marca-42"), "seleção: {sel:?}");
+    // Só o "apertar": cada evento roda num frame e o `output()` é o do último.
+    let ctrl_shift = Modifiers { ctrl: true, shift: true, ..Modifiers::NONE };
+    c.harness.event(Event::Key { key: egui::Key::C, physical_key: None, pressed: true, repeat: false, modifiers: ctrl_shift });
+    c.harness.step();
+    let copied = c.harness.output().platform_output.commands.iter().any(|cmd| matches!(cmd, egui::OutputCommand::CopyText(t) if t.contains("marca-42")));
+    assert!(copied, "Ctrl+Shift+C deve copiar a seleção");
+    assert!(c.tab().terminals[0].selected_text().is_some(), "Ctrl+Shift+C mantém a seleção");
+
+    // Clique simples desfaz a seleção.
+    c.click(inside);
+    assert!(c.tab().terminals[0].selected_text().is_none(), "clique deve limpar a seleção");
+
+    // Arquivo solto no terminal: o caminho entra escapado, pronto para o shell.
+    c.harness.event(Event::PointerMoved(inside));
+    c.harness.input_mut().dropped_files.push(std::sync::Arc::new(FakeDrop(PathBuf::from("/tmp/Minhas Fotos/tela.png"))));
+    c.harness.step();
+    wait_for(&mut c, "'/tmp/Minhas Fotos/tela.png'");
+    c.shot("27_terminal_drop");
+}
+
+#[test]
+fn e2e_terminal_keeps_shell_keys_reports_mouse_and_searches() {
+    let mut c = setup("terminal_full");
+    let settings = c.harness.state().settings.clone();
+    c.tab().handle(crate::repo_tab::Action::ToggleTerminal, &settings);
+    c.harness.step();
+    let inside = pos2(W / 2.0, H - 80.0);
+    c.click(inside);
+    let wait_for = |c: &mut Ctx, needle: &str| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            c.harness.step();
+            let text = c.tab().terminals[0].screen_text();
+            if text.contains(needle) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "esperava {needle:?} no terminal:\n{text}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let tabs = c.harness.state().tabs.len();
+
+    // Ctrl+W com o terminal focado vai para o shell (apaga a palavra), não fecha a aba.
+    c.harness.event(Event::Text("echo um dois".into()));
+    c.harness.step();
+    c.harness.key_press_modifiers(Modifiers::CTRL, egui::Key::W);
+    c.harness.event(Event::Text("tres".into()));
+    c.harness.key_press(egui::Key::Enter);
+    wait_for(&mut c, "um tres");
+    assert_eq!(c.harness.state().tabs.len(), tabs, "Ctrl+W no terminal não fecha a aba do repositório");
+
+    // Estilos SGR: negrito, itálico, sublinhado, tachado (conferir no PNG).
+    c.harness.event(Event::Text("clear; printf '\\033[1mnegrito\\033[0m \\033[3mitalico\\033[0m \\033[4msublinhado\\033[0m \\033[9mtachado\\033[0m normal\\n'".into()));
+    c.harness.key_press(egui::Key::Enter);
+    wait_for(&mut c, "tachado normal");
+    c.shot("27b_terminal_styles");
+
+    // Busca (Ctrl+Shift+F): o resultado vira a seleção.
+    c.harness.event(Event::Text("seq 1 300 | sed 's/^/item-/'".into()));
+    c.harness.key_press(egui::Key::Enter);
+    wait_for(&mut c, "item-300");
+    // No Linux/Windows o egui marca Ctrl também como `command`.
+    let cs = Modifiers { ctrl: true, command: true, shift: true, ..Modifiers::NONE };
+    c.harness.event(Event::Key { key: egui::Key::F, physical_key: None, pressed: true, repeat: false, modifiers: cs });
+    c.harness.run_steps(2);
+    c.harness.event(Event::Text("item-42".into()));
+    c.harness.run_steps(2);
+    assert_eq!(c.tab().terminals[0].selected_text().as_deref(), Some("item-42"), "a busca seleciona o mais recente");
+    c.shot("28_terminal_search");
+    c.harness.key_press(egui::Key::Escape);
+    c.harness.run_steps(2);
+    assert!(c.tab().terminals[0].selected_text().is_none(), "Esc fecha a busca");
+
+    // App de tela cheia com mouse (SGR): o clique chega a ele como botão 0.
+    c.click(inside);
+    c.harness.event(Event::Text("printf '\\033[?1049h\\033[?1000h\\033[?1006hTUI\\n'; cat -v".into()));
+    c.harness.key_press(egui::Key::Enter);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !c.tab().terminals[0].screen_text().lines().any(|l| l.trim() == "TUI") {
+        assert!(Instant::now() < deadline, "app de tela cheia não abriu");
+        c.harness.step();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    c.click(inside);
+    wait_for(&mut c, "[<0;");
+    wait_for(&mut c, "M^[[<0;");
+    let text = c.tab().terminals[0].screen_text();
+    assert!(text.contains("[<0;") && text.matches("[<0;").count() >= 2, "aperto e soltura chegam ao app:\n{text}");
+}
+
 impl Ctx {
     fn drag(&mut self, from: Pos2, to: Pos2) {
         self.harness.event(Event::PointerMoved(from));

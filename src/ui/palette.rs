@@ -74,6 +74,7 @@ fn commands(has_repo: bool) -> Vec<(&'static str, Command)> {
             ("Toggle Commit Details Panel", Command::ToggleRight),
             ("Toggle Terminal", Command::ToggleTerminal),
             ("New Terminal Tab", Command::Repo(Action::NewTerminal)),
+            ("Open in System Terminal", Command::Repo(Action::OpenSystemTerminal)),
             ("Search Commits", Command::Search),
             ("Unsolo All Branches", Command::Repo(Action::ClearSolo)),
             ("Open in File Manager", Command::Repo(Action::OpenFolder)),
