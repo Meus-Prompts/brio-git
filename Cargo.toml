@@ -28,6 +28,10 @@ flate2 = "1"
 tar = "0.4"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
+# Só para escolher o backend X11 (XWayland): a versão é a mesma que o eframe já usa.
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["x11"] }
+
 [target.'cfg(windows)'.dependencies]
 getrandom = "0.3"
 

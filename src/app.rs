@@ -843,6 +843,10 @@ impl BrioApp {
                                 });
                                 ui.add_space(6.0);
                                 ui.checkbox(&mut s.custom_titlebar, "Barra de título própria (sem decorações do sistema) — vale ao reiniciar");
+                                if cfg!(target_os = "linux") {
+                                    ui.checkbox(&mut s.x11_backend, "Usar X11 (habilita arrastar arquivos para o terminal no Wayland) — vale ao reiniciar")
+                                        .on_hover_text("O Wayland não entrega arquivos soltos na janela. Via XWayland funciona, mas o texto pode ficar menos nítido com escala fracionária.");
+                                }
                                 ui.add_space(6.0);
                                 if ui.button("Restaurar tamanhos dos painéis").on_hover_text("Volta as larguras do painel esquerdo, do detalhe e a altura do terminal ao padrão.").clicked() {
                                     s.layout = crate::settings::Layout { window: s.layout.window, maximized: s.layout.maximized, ..Default::default() };

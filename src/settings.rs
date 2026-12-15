@@ -81,6 +81,9 @@ pub struct Settings {
     pub hosting_hosts: Vec<crate::hosting::HostConfig>,
     /// Barra de título própria (sem decorações do sistema), como o cliente de referência.
     pub custom_titlebar: bool,
+    /// Linux: abre via X11/XWayland em vez de Wayland. O winit não entrega
+    /// arquivos arrastados no Wayland; no X11 dá para soltá-los no terminal.
+    pub x11_backend: bool,
     /// Fotos dos autores (GitHub noreply, GitLab conectado, Gravatar).
     pub show_avatars: bool,
     /// Atualização automática pelas Releases do GitHub.
@@ -115,6 +118,7 @@ impl Default for Settings {
             active_profile: None,
             hosting_hosts: Vec::new(),
             custom_titlebar: true,
+            x11_backend: false,
             show_avatars: true,
             auto_update: true,
             layout: Layout::default(),

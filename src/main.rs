@@ -42,7 +42,24 @@ fn main() -> eframe::Result {
             .with_inner_size(saved.layout.window.unwrap_or([1400.0, 900.0]))
             .with_maximized(saved.layout.maximized)
             .with_min_inner_size([900.0, 560.0]),
+        event_loop_builder: x11_hook(saved.x11_backend),
         ..Default::default()
     };
     eframe::run_native("brio-git", options, Box::new(move |cc| Ok(Box::new(app::BrioApp::new(cc, args)))))
+}
+
+/// Força o backend X11 (XWayland numa sessão Wayland), se houver `DISPLAY`;
+/// sem ele, segue no padrão para o app não deixar de abrir.
+#[cfg(target_os = "linux")]
+fn x11_hook(enabled: bool) -> Option<eframe::EventLoopBuilderHook> {
+    use winit::platform::x11::EventLoopBuilderExtX11;
+    let hook: eframe::EventLoopBuilderHook = Box::new(|b| {
+        b.with_x11();
+    });
+    (enabled && std::env::var_os("DISPLAY").is_some()).then_some(hook)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn x11_hook(_: bool) -> Option<eframe::EventLoopBuilderHook> {
+    None
 }

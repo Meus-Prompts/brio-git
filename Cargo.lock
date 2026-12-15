@@ -600,6 +600,7 @@ dependencies = [
  "sha2",
  "tar",
  "ureq",
+ "winit",
  "zip",
 ]
 
