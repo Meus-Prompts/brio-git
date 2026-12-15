@@ -848,10 +848,24 @@ fn powershell_quote(s: &str) -> String {
     out
 }
 
-/// Aspas simples de shell POSIX só quando preciso (`'` vira `'\''`).
+/// Aspas simples só quando preciso, lidas igual por shells POSIX e pelo fish.
 fn shell_quote(s: &str) -> String {
     let safe = |c: char| c.is_ascii_alphanumeric() || "/._-+:,@%=~".contains(c);
-    if !s.is_empty() && s.chars().all(safe) { s.to_string() } else { format!("'{}'", s.replace('\'', r"'\''")) }
+    if !s.is_empty() && s.chars().all(safe) {
+        return s.to_string();
+    }
+    // `'` e `\` ficam FORA das aspas (`'\''`, `'\\'`): o fish interpreta `\'` e `\\` mesmo
+    // dentro de aspas simples; assim bash, zsh e fish leem o mesmo caminho.
+    let mut out = String::from("'");
+    for c in s.chars() {
+        match c {
+            '\'' => out.push_str(r"'\''"),
+            '\\' => out.push_str(r"'\\'"),
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
+    out
 }
 
 /// Bytes de uma tecla especial no padrão do xterm. Com Shift/Alt/Ctrl, setas, Home/End,
@@ -1022,48 +1036,61 @@ fn resolve(c: Color, colors: &alacritty_terminal::term::color::Colors, fg: bool)
 }
 
 /// Abre o terminal do sistema na pasta `dir` (repositório do WSL: um shell da distro).
+/// Programas sempre por caminho absoluto (ver [`crate::launch`]).
 pub fn open_system_terminal(dir: &Path) -> Result<(), String> {
-    use std::process::{Command, Stdio};
-    let spawn = |program: &str, args: &[&std::ffi::OsStr]| {
-        Command::new(program).args(args).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ())
-    };
-    let d = dir.as_os_str();
+    use std::ffi::OsString;
     #[cfg(target_os = "macos")]
     {
-        spawn("open", &["-a".as_ref(), "Terminal".as_ref(), d]).map_err(|e| format!("Não foi possível abrir o Terminal: {e}"))
+        let args: Vec<OsString> = vec!["-a".into(), "Terminal".into(), dir.into()];
+        crate::launch::spawn(Path::new("/usr/bin/open"), &args, None).map_err(|e| format!("Não foi possível abrir o Terminal: {e}"))
     }
     #[cfg(windows)]
     {
-        // Um console aberto por app gráfico ganha janela própria; o Windows Terminal é a 1ª opção.
-        // No wt.exe `;` separa comandos: escapa nos argumentos (o wsl.exe direto não precisa).
+        // O wt.exe nasce na home, não no repositório: o Windows procura executáveis na pasta
+        // atual. A pasta vai como argumento, com `;` (separador de comandos do wt) escapado.
+        let wt = crate::launch::find_in_path("wt.exe");
+        let wsl = crate::launch::system32("wsl.exe");
         if let Some(w) = crate::wsl::parse(dir) {
-            let (distro, linux) = (w.distro.replace(';', "\\;"), w.linux.replace(';', "\\;"));
-            let wt = ["wsl.exe", "-d", &distro, "--cd", &linux].map(std::ffi::OsStr::new);
-            let direct = ["-d", &w.distro, "--cd", &w.linux].map(std::ffi::OsStr::new);
-            return spawn("wt.exe", &wt).or_else(|_| spawn("wsl.exe", &direct)).map_err(|e| format!("Não foi possível abrir o terminal do WSL: {e}"));
+            let direct: Vec<OsString> = vec!["-d".into(), w.distro.clone().into(), "--cd".into(), w.linux.clone().into()];
+            let via_wt = wt.as_ref().map(|wt| {
+                let args: Vec<OsString> =
+                    vec![wsl.clone().into(), "-d".into(), w.distro.replace(';', "\\;").into(), "--cd".into(), w.linux.replace(';', "\\;").into()];
+                crate::launch::spawn(wt, &args, None)
+            });
+            let opened = match via_wt {
+                Some(Ok(())) => Ok(()),
+                _ => crate::launch::spawn(&wsl, &direct, None),
+            };
+            return opened.map_err(|e| format!("Não foi possível abrir o terminal do WSL: {e}"));
         }
-        // O processo já nasce em `dir` (current_dir): `-d .` evita passar o caminho ao wt.exe.
-        let _ = d;
-        spawn("wt.exe", &["-d".as_ref(), ".".as_ref()]).or_else(|_| spawn("powershell.exe", &[])).map_err(|e| format!("Não foi possível abrir o terminal: {e}"))
+        let escaped: OsString = dir.to_string_lossy().replace(';', "\\;").into();
+        let via_wt = wt.as_ref().map(|wt| crate::launch::spawn(wt, &["-d".into(), escaped], None));
+        let opened = match via_wt {
+            Some(Ok(())) => Ok(()),
+            _ => crate::launch::spawn(&crate::launch::system32(r"WindowsPowerShell\v1.0\powershell.exe"), &[], Some(dir)),
+        };
+        opened.map_err(|e| format!("Não foi possível abrir o terminal: {e}"))
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
+        let d = dir.as_os_str();
         // $TERMINAL manda; senão o primeiro emulador conhecido instalado, com a flag de pasta de cada um.
         if let Some(t) = std::env::var("TERMINAL").ok().filter(|t| !t.trim().is_empty()) {
-            let mut parts = t.split_whitespace();
-            let program = parts.next().unwrap_or_default();
-            let args: Vec<&std::ffi::OsStr> = parts.map(std::ffi::OsStr::new).collect();
-            if spawn(program, &args).is_ok() {
-                return Ok(());
+            let parts = crate::launch::split_command(&t);
+            if let Some(program) = parts.first().and_then(|p| crate::launch::resolve_program(p)) {
+                let args: Vec<OsString> = parts[1..].iter().map(OsString::from).collect();
+                if crate::launch::spawn(&program, &args, Some(dir)).is_ok() {
+                    return Ok(());
+                }
             }
         }
-        let flag = |f: &'static str| -> Vec<std::ffi::OsString> { vec![f.into(), d.into()] };
-        let joined = |f: &str| -> Vec<std::ffi::OsString> {
-            let mut s = std::ffi::OsString::from(f);
+        let flag = |f: &'static str| -> Vec<OsString> { vec![f.into(), d.into()] };
+        let joined = |f: &str| -> Vec<OsString> {
+            let mut s = OsString::from(f);
             s.push(d);
             vec![s]
         };
-        let candidates: [(&str, Vec<std::ffi::OsString>); 14] = [
+        let candidates: [(&str, Vec<OsString>); 14] = [
             ("x-terminal-emulator", vec![]),
             ("ghostty", joined("--working-directory=")),
             ("kitty", flag("--directory")),
@@ -1079,19 +1106,17 @@ pub fn open_system_terminal(dir: &Path) -> Result<(), String> {
             ("st", vec![]),
             ("xterm", vec![]),
         ];
-        for (program, args) in candidates.iter().filter(|(p, _)| in_path(p)) {
-            let args: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
-            if spawn(program, &args).is_ok() {
+        // O emulador nasce na pasta do repositório (st/xterm só sabem herdar a pasta atual);
+        // como o programa já foi resolvido para um caminho absoluto, isso não afeta a busca.
+        for (program, args) in &candidates {
+            if let Some(path) = crate::launch::find_in_path(program)
+                && crate::launch::spawn(&path, args, Some(dir)).is_ok()
+            {
                 return Ok(());
             }
         }
         Err("Nenhum terminal encontrado. Defina a variável TERMINAL com o seu emulador.".into())
     }
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-fn in_path(program: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
 
 #[cfg(test)]
@@ -1105,6 +1130,8 @@ mod tests {
         assert_eq!(shell_quote("/home/ana/Minhas Fotos/a b.png"), "'/home/ana/Minhas Fotos/a b.png'");
         assert_eq!(shell_quote("/tmp/it's"), r"'/tmp/it'\''s'");
         assert_eq!(shell_quote("/tmp/$HOME"), "'/tmp/$HOME'");
+        // `\'` no nome: no fish, dentro de aspas, isso fecharia errado.
+        assert_eq!(shell_quote(r"/tmp/a\'b"), r"'/tmp/a'\\''\''b'");
     }
 
     #[test]

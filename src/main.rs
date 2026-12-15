@@ -9,6 +9,7 @@ mod git;
 mod hosting;
 mod icons;
 mod jobs;
+mod launch;
 mod repo_hosting;
 mod repo_tab;
 mod settings;
