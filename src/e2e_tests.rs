@@ -539,6 +539,28 @@ fn e2e_terminal_keeps_shell_keys_reports_mouse_and_searches() {
     assert!(text.contains("[<0;") && text.matches("[<0;").count() >= 2, "aperto e soltura chegam ao app:\n{text}");
 }
 
+#[test]
+fn e2e_open_in_editor_runs_chosen_command_with_repo_path() {
+    let mut c = setup("editor");
+    // "Editor" falso: grava o argumento recebido (a pasta do repositório) num arquivo.
+    let out = c.repo.parent().unwrap().join("editor-arg.txt");
+    let s = &mut c.harness.state_mut().settings;
+    s.editor = crate::editor::CUSTOM.into();
+    s.editor_command = format!("sh -c 'printf %s \"$0\" > \"{}\"'", out.display());
+    c.harness.step();
+    c.shot("29_editor_button");
+    let cmd = Modifiers { ctrl: true, command: true, shift: true, ..Modifiers::NONE };
+    c.harness.event(Event::Key { key: egui::Key::E, physical_key: None, pressed: true, repeat: false, modifiers: cmd });
+    c.harness.step();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !out.exists() {
+        assert!(Instant::now() < deadline, "Ctrl+Shift+E deveria abrir o editor");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(PathBuf::from(std::fs::read_to_string(&out).unwrap()), c.repo, "o editor recebe a pasta do repositório");
+}
+
 impl Ctx {
     fn drag(&mut self, from: Pos2, to: Pos2) {
         self.harness.event(Event::PointerMoved(from));

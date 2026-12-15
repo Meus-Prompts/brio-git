@@ -84,6 +84,11 @@ pub struct Settings {
     /// Linux: abre via X11/XWayland em vez de Wayland. O winit não entrega
     /// arquivos arrastados no Wayland; no X11 dá para soltá-los no terminal.
     pub x11_backend: bool,
+    /// Editor/IDE do botão "Editor": id detectado (`code`, `zed`...), vazio =
+    /// automático (o primeiro encontrado) ou `custom` = `editor_command`.
+    pub editor: String,
+    /// Comando do editor personalizado; a pasta do repositório vai no fim.
+    pub editor_command: String,
     /// Fotos dos autores (GitHub noreply, GitLab conectado, Gravatar).
     pub show_avatars: bool,
     /// Atualização automática pelas Releases do GitHub.
@@ -119,6 +124,8 @@ impl Default for Settings {
             hosting_hosts: Vec::new(),
             custom_titlebar: true,
             x11_backend: false,
+            editor: String::new(),
+            editor_command: String::new(),
             show_avatars: true,
             auto_update: true,
             layout: Layout::default(),

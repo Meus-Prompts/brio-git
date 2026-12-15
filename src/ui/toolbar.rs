@@ -10,6 +10,8 @@ use crate::theme;
 /// Ações de nível de app disparadas pela toolbar.
 pub enum AppRequest {
     OpenRepo(std::path::PathBuf),
+    /// Escolheu um editor no menu do botão "Editor": salva e abre nele.
+    ChooseEditor(String),
 }
 
 fn tool_button(ui: &mut Ui, icon: Icon, label: &str, enabled: bool, tooltip: &str) -> egui::Response {
@@ -30,7 +32,44 @@ fn tool_button(ui: &mut Ui, icon: Icon, label: &str, enabled: bool, tooltip: &st
     if tooltip.is_empty() { resp } else { resp.on_hover_text(tooltip) }
 }
 
-pub fn show(ui: &mut Ui, tab: &mut RepoTab, recent: &[std::path::PathBuf], actions: &mut Vec<Action>, app: &mut Vec<AppRequest>) {
+/// `editor` = (`Settings::editor`, `Settings::editor_command`), para o botão "Editor".
+/// Botão "Editor" + seta com os editores/IDEs encontrados (layout da direita para a esquerda).
+fn editor_button(ui: &mut Ui, (choice, custom): (&str, &str), actions: &mut Vec<Action>, app: &mut Vec<AppRequest>) {
+    let found = crate::editor::detected();
+    let (arrow_rect, arrow) = ui.allocate_exact_size(vec2(14.0, theme::TOOLBAR_HEIGHT - 4.0), Sense::click());
+    icons::paint(ui.painter(), Rect::from_center_size(arrow_rect.center() + vec2(0.0, 8.0), vec2(10.0, 10.0)), Icon::ChevronDown, theme::p().text);
+    let tip = match crate::editor::label(choice, custom) {
+        Some(name) => format!("Abrir o repositório no {name} (Ctrl+Shift+E)"),
+        None => "Nenhum editor/IDE encontrado: configure em Preferências > Geral".to_string(),
+    };
+    if tool_button(ui, Icon::Code, "Editor", true, &tip).clicked() {
+        actions.push(Action::OpenInEditor);
+    }
+    egui::Popup::menu(&arrow).show(|ui| {
+        ui.set_min_width(220.0);
+        ui.label(RichText::new("Abrir no editor/IDE").small().color(theme::p().text_secondary));
+        let current = if choice == crate::editor::CUSTOM { None } else { found.iter().find(|d| d.id == choice).or(found.first()).map(|d| d.id) };
+        for d in found {
+            let mark = if current == Some(d.id) { "✔ " } else { "    " };
+            if ui.button(format!("{mark}{}", d.name)).clicked() {
+                app.push(AppRequest::ChooseEditor(d.id.to_string()));
+                ui.close();
+            }
+        }
+        if choice == crate::editor::CUSTOM && !custom.trim().is_empty() {
+            if ui.button(format!("✔ {}", crate::editor::label(choice, custom).unwrap_or_default())).clicked() {
+                actions.push(Action::OpenInEditor);
+                ui.close();
+            }
+        } else if found.is_empty() {
+            ui.label(RichText::new("Nenhum encontrado").color(theme::p().text_disabled));
+        }
+        ui.separator();
+        ui.label(RichText::new("Outro editor: Preferências > Geral").small().color(theme::p().text_secondary));
+    });
+}
+
+pub fn show(ui: &mut Ui, tab: &mut RepoTab, recent: &[std::path::PathBuf], editor: (&str, &str), actions: &mut Vec<Action>, app: &mut Vec<AppRequest>) {
     let snap = tab.snap.clone();
     let detached = snap.as_ref().is_none_or(|s| s.head.detached || s.head.branch.is_none());
     ui.horizontal_centered(|ui| {
@@ -160,6 +199,7 @@ pub fn show(ui: &mut Ui, tab: &mut RepoTab, recent: &[std::path::PathBuf], actio
             if tool_button(ui, Icon::Terminal, "Terminal", true, "Terminal integrado").clicked() {
                 actions.push(Action::ToggleTerminal);
             }
+            editor_button(ui, editor, actions, app);
             if let Some(s) = &tab.search
                 && !s.query.is_empty()
             {

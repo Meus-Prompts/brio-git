@@ -5,6 +5,7 @@ mod ai;
 mod app;
 mod askpass;
 mod avatars;
+mod editor;
 mod git;
 mod hosting;
 mod icons;

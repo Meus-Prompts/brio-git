@@ -200,6 +200,8 @@ pub enum Action {
     NewTerminal,
     /// Abre o terminal do sistema (fora do app) na pasta do repositório.
     OpenSystemTerminal,
+    /// Abre a pasta do repositório no editor/IDE escolhido nas preferências.
+    OpenInEditor,
     CloseTerminal(usize),
     SelectTerminal(usize),
     OpenFolder,
@@ -946,6 +948,11 @@ impl RepoTab {
             Action::LfsInstall => self.spawn("LFS install", None, ops::lfs_install),
             Action::OpenFolder => {
                 crate::ui::open_path(self.path.as_os_str());
+            }
+            Action::OpenInEditor => {
+                if let Err(e) = crate::editor::open(&self.path, &settings.editor, &settings.editor_command) {
+                    self.notify(e, true);
+                }
             }
             Action::OpenSystemTerminal => {
                 if let Err(e) = crate::ui::terminal::open_system_terminal(&self.path) {

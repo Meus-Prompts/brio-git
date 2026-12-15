@@ -134,6 +134,31 @@ fn theme_swatch(ui: &mut Ui, id: &str) {
 }
 
 /// Barra de abas do painel de terminais: [>_ zsh ×][>_ Terminal 2 ×][+] ... [⌄]
+/// Preferência do botão "Editor": automático, um dos encontrados ou um comando próprio.
+fn editor_pref(ui: &mut Ui, s: &mut crate::settings::Settings) {
+    use crate::editor::{CUSTOM, detected};
+    let found = detected();
+    let first = found.first().map(|d| format!("Automático ({})", d.name)).unwrap_or_else(|| "Automático (nenhum encontrado)".into());
+    let selected = match s.editor.as_str() {
+        "" => first.clone(),
+        CUSTOM => "Comando personalizado".into(),
+        id => found.iter().find(|d| d.id == id).map(|d| d.name.to_string()).unwrap_or_else(|| format!("{id} (não encontrado)")),
+    };
+    ui.vertical(|ui| {
+        egui::ComboBox::from_id_salt("prefs_editor").selected_text(selected).width(260.0).show_ui(ui, |ui| {
+            ui.selectable_value(&mut s.editor, String::new(), first);
+            for d in found {
+                ui.selectable_value(&mut s.editor, d.id.to_string(), d.name);
+            }
+            ui.selectable_value(&mut s.editor, CUSTOM.to_string(), "Comando personalizado");
+        });
+        if s.editor == CUSTOM {
+            ui.add(egui::TextEdit::singleline(&mut s.editor_command).hint_text("ex.: code -n   ou   \"/opt/Meu Editor/bin/edit\"").desired_width(260.0))
+                .on_hover_text("A pasta do repositório é adicionada no fim. Sem shell: use aspas para caminhos com espaço.");
+        }
+    });
+}
+
 fn terminal_tabs(ui: &mut Ui, tab: &RepoTab, actions: &mut Vec<Action>) {
     let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
     ui.painter().rect_filled(bar, 0.0, theme::p().toolbar_bg);
@@ -316,6 +341,7 @@ const SC_COMMIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Ke
 const SC_LEFT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::J);
 const SC_RIGHT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::K);
 const SC_TERMINAL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Backtick);
+const SC_EDITOR: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::E);
 const SC_NEW_TERMINAL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Backtick);
 const SC_UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
 const SC_REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
@@ -566,6 +592,9 @@ impl BrioApp {
         if app_key(&SC_COMMIT) && tab.selection == Selection::Wip {
             let staged = tab.snap.as_ref().is_some_and(|s| !s.status.staged.is_empty());
             actions.push(Action::Commit { stage_all: !staged });
+        }
+        if pressed(&SC_EDITOR) {
+            actions.push(Action::OpenInEditor);
         }
         if pressed(&SC_NEW_TERMINAL) {
             actions.push(Action::NewTerminal);
@@ -832,6 +861,9 @@ impl BrioApp {
                                     if ui.text_edit_singleline(&mut dir).changed() {
                                         s.clone_dir = Some(PathBuf::from(dir));
                                     }
+                                    ui.end_row();
+                                    ui.label("Editor/IDE");
+                                    editor_pref(ui, s);
                                     ui.end_row();
                                     ui.label("Zoom");
                                     let mut z = s.zoom;
@@ -1187,7 +1219,7 @@ impl BrioApp {
         let Some(Tab::Repo(tab)) = self.tabs.get_mut(self.active) else { return };
 
         Panel::top("toolbar").exact_size(theme::TOOLBAR_HEIGHT).frame(egui::Frame::new().fill(theme::p().toolbar_bg)).show(ui, |ui| {
-            crate::ui::toolbar::show(ui, tab, &recent, actions, app_req);
+            crate::ui::toolbar::show(ui, tab, &recent, (&settings.editor, &settings.editor_command), actions, app_req);
         });
 
         // Larguras padrão proporcionais (em janelas estreitas o grafo não some);
@@ -1314,6 +1346,11 @@ impl eframe::App for BrioApp {
         for req in app_req {
             match req {
                 AppRequest::OpenRepo(p) => self.open_repo(p, &ctx),
+                AppRequest::ChooseEditor(id) => {
+                    self.settings.editor = id;
+                    self.save_settings();
+                    actions.push(Action::OpenInEditor);
+                }
             }
         }
         let settings = self.settings.clone();

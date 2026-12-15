@@ -35,6 +35,8 @@ pub enum Icon {
     Restore,
     /// Abrir fora do app (caixa com seta saindo).
     External,
+    /// Código / editor (`</>`).
+    Code,
 }
 
 fn line(p: &Painter, a: Pos2, b: Pos2, s: Stroke) {
@@ -157,6 +159,13 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             p.add(Shape::line(vec![pos2(c.x - r * 0.1, t), pos2(l, t), pos2(l, b), pos2(rr, b), pos2(rr, c.y + r * 0.1)], s));
             line(p, pos2(c.x - r * 0.1, c.y + r * 0.1), pos2(c.x + r * 0.85, c.y - r * 0.85), s);
             arrow_head(p, pos2(c.x + r * 0.85, c.y - r * 0.85), vec2(1.0, -1.0), r * 0.4, s);
+        }
+        Icon::Code => {
+            line(p, pos2(c.x - r * 0.35, c.y - r * 0.55), pos2(c.x - r * 0.85, c.y), s);
+            line(p, pos2(c.x - r * 0.85, c.y), pos2(c.x - r * 0.35, c.y + r * 0.55), s);
+            line(p, pos2(c.x + r * 0.35, c.y - r * 0.55), pos2(c.x + r * 0.85, c.y), s);
+            line(p, pos2(c.x + r * 0.85, c.y), pos2(c.x + r * 0.35, c.y + r * 0.55), s);
+            line(p, pos2(c.x + r * 0.15, c.y - r * 0.75), pos2(c.x - r * 0.15, c.y + r * 0.75), s);
         }
         Icon::ArrowLeft => {
             line(p, pos2(c.x + r * 0.7, c.y), pos2(c.x - r * 0.6, c.y), s);
